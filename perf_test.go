@@ -9,6 +9,7 @@ import (
 
 // TestFastFormatTimeEquivalence 校验手写快速时间格式化与标准库输出完全一致。
 func TestFastFormatTimeEquivalence(t *testing.T) {
+
 	r := rand.New(rand.NewSource(42))
 	layouts := []struct {
 		layout string
