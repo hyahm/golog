@@ -49,7 +49,7 @@ func Duration(key string, d time.Duration) Field {
 }
 
 // Err 构造 error 字段，key 固定为 error。
-func Val(err error) Field {
+func Err(err error) Field {
 	return Field{Key: "error", Val: err}
 }
 
