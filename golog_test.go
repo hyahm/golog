@@ -29,7 +29,7 @@ func TestInitLogger(t *testing.T) {
 	// ErrorHandler = func(ctime time.Time, hostname, line, msg string, label map[string]string) {
 	// 	fmt.Println(msg)
 	// }
-
+	Fatal(1111)
 	fmt.Println(Wrap(a()))
 	Warn(2222)
 	// time.Sleep(1 * time.Second)

@@ -335,13 +335,15 @@ func (l *Log) logAt(level Level, msg, line string, fields []Field) {
 	l.dispatch(level, msg, line, fields)
 }
 
-// logSync 绕过异步通道直接写盘，用于 Fatal/Panic 等必须立即落盘的场景。
-func (l *Log) logSync(level Level, msg string, fields []Field) {
+// logSync 绕过异步通道直接写盘，用于 Fatal/Panic 等必须立即落盘的场景；
+// deep 为向外追加的栈深度，供中间包装层（如 fatalExit）修正调用位置。
+func (l *Log) logSync(level Level, msg string, deep int, fields []Field) {
+	skip := l.extraSkip + deep
 	var line string
 	if ShowBasePath {
-		line = printBaseFileline(l.extraSkip)
+		line = printBaseFileline(skip)
 	} else {
-		line = printFileline(l.extraSkip)
+		line = printFileline(skip)
 	}
 	ml, _, _ := l.prepare(level, msg, line, fields)
 	ml.Msg = ml.format(ml.Level, ml.Ctime, ml.Line, ml.Msg, ml.fields)
@@ -484,10 +486,11 @@ func (l *Log) Fatalw(msg string, fields ...Field) {
 
 // fatalExit 退出前收尾流程：先等待异步通道中尚未落盘的日志全部写完（保持时序），
 // 再同步写入 FATAL 日志并立即刷盘，最后以退出码 1 结束进程。
+// 本函数是 Fatal 与 logSync 之间多出的一层调用栈，需传 deep=1 使调用位置回溯到 Fatal 处。
 func (l *Log) fatalExit(msg string, fields []Field) {
 	l.Sync()
 	if l.enabled(FATAL) {
-		l.logSync(FATAL, msg, fields)
+		l.logSync(FATAL, msg, 1, fields)
 	}
 	exitFunc(1)
 }
@@ -495,7 +498,7 @@ func (l *Log) fatalExit(msg string, fields []Field) {
 // Panic 同步写入 PANIC 级别日志（保证落盘）后 panic。
 func (l *Log) Panic(msg ...any) {
 	if l.enabled(PANIC) {
-		l.logSync(PANIC, arrToString(msg...), nil)
+		l.logSync(PANIC, arrToString(msg...), 0, nil)
 	}
 	panic(arrToString(msg...))
 }
@@ -503,7 +506,7 @@ func (l *Log) Panic(msg ...any) {
 // Panicf 同步写入 PANIC 级别格式化日志后 panic。
 func (l *Log) Panicf(format string, args ...any) {
 	if l.enabled(PANIC) {
-		l.logSync(PANIC, fmt.Sprintf(format, args...), nil)
+		l.logSync(PANIC, fmt.Sprintf(format, args...), 0, nil)
 	}
 	panic(fmt.Sprintf(format, args...))
 }

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -189,6 +191,58 @@ func TestFatalfExits(t *testing.T) {
 	}
 	if !called {
 		t.Fatal("Fatalf did not exit")
+	}
+}
+
+// TestFatalCallerLine 验证 Fatal/Fatalf/Fatalw 记录的调用位置是调用处而非库内部
+// （fatalExit 比直接调用 logSync 多一层栈，必须额外回溯一层）。
+func TestFatalCallerLine(t *testing.T) {
+	var buf bytes.Buffer
+	l := newBufLog(&buf)
+	exitFunc = func(int) {}
+	defer func() { exitFunc = os.Exit }()
+
+	_, file, line, _ := runtime.Caller(0) // 下面三行必须紧跟 Fatal 调用
+	l.Fatal("fatal caller")
+	l.Fatalf("fatalf %d caller", 2)
+	l.Fatalw("fatalw caller", Str("k", "v"))
+
+	out := buf.String()
+	for i, msg := range []string{"fatal caller", "fatalf 2 caller", "fatalw caller"} {
+		if !strings.Contains(out, msg) {
+			t.Fatalf("fatal[%d] message %q missing: %q", i, msg, out)
+		}
+		if want := fmt.Sprintf("%s:%d", filepath.Base(file), line+1+i); !strings.Contains(out, want) {
+			t.Fatalf("fatal[%d] caller = %q, want %q", i, out, want)
+		}
+	}
+}
+
+// TestGlobalFatalCallerLine 验证全局 Fatal 记录的调用位置同样是调用处
+// （全局函数比实例方法多一层栈，叠加 fatalExit 后仍需正确回溯到调用处）。
+func TestGlobalFatalCallerLine(t *testing.T) {
+	g := getDefaultLog()
+	// 全局 Fatal 会 Sync 并关闭全局 task，这里临时换上独立 task，避免影响其他用例
+	oldTask, oldLevel := g.task, g.Level()
+	g.task = newTask()
+	g.SetLevel(INFO)
+	go g.task.write()
+	defer func() {
+		g.task = oldTask
+		g.SetLevel(oldLevel)
+	}()
+
+	var buf bytes.Buffer
+	g.task.cw.SetOutput(&buf)
+	exitFunc = func(int) {}
+	defer func() { exitFunc = os.Exit }()
+
+	_, file, line, _ := runtime.Caller(0) // 下一行必须紧跟 Fatal 调用
+	Fatal("global fatal caller")
+
+	want := fmt.Sprintf("%s:%d", filepath.Base(file), line+1)
+	if out := buf.String(); !strings.Contains(out, want) {
+		t.Fatalf("global Fatal caller = %q, want %q", out, want)
 	}
 }
 
